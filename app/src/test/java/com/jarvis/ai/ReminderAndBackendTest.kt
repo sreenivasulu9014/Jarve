@@ -1,11 +1,29 @@
 package com.jarvis.ai
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
+import java.net.InetAddress
+import java.net.ServerSocket
 
 class ReminderAndBackendTest {
+    @Test
+    fun greetingsReplyLocallyAndLeaveCompoundRequestsForTheBackend() {
+        assertEquals("Hello! I’m Jarrven. How can I help?", greetingReply(" Hello! ", "en"))
+        assertEquals("నమస్కారం! నేను జార్వెన్. మీకు ఎలా సహాయం చేయగలను?", greetingReply("హలో", "te"))
+        assertNull(greetingReply("Hello, remind me tomorrow", "en"))
+    }
+
+    @Test
+    fun refusedConnectionIsReportedBeforeSending() {
+        val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
+        assertThrows(BackendUnavailable::class.java) {
+            Backend.call("http://127.0.0.1:$port", "/api/status")
+        }
+    }
+
     @Test
     fun nextReminderUsesIndiaTimeAndRollsOverAtTheScheduledMinute() {
         val today = Instant.parse("2026-12-03T13:30:00Z")

@@ -264,7 +264,9 @@ private fun ChatScreen(activity: MainActivity, m: JarrvenModel) {
                         shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.primaryContainer
                     ) { Text(turn.message, Modifier.padding(13.dp)) }
                     when (turn.status) {
-                        "answered" -> Panel(turn.agent.ifBlank { "Jarrven" }) {
+                        "answered", "local" -> Panel(
+                            if (turn.status == "local") "Jarrven · offline reply" else turn.agent.ifBlank { "Jarrven" }
+                        ) {
                             Text(turn.answer)
                             TextButton(onClick = { activity.speak(turn.answer) }) { Text("Play reply") }
                         }
@@ -272,8 +274,16 @@ private fun ChatScreen(activity: MainActivity, m: JarrvenModel) {
                             Text(turn.answer)
                             TextButton(onClick = { m.retry(turn) }) { Text("Send again") }
                         }
-                        else -> Text(if (turn.status == "sending") "Waiting for Jarrven…" else "Saved · waiting for backend",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        "queued" -> {
+                            Text(turn.answer.ifBlank { "Saved · waiting for backend" },
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (turn.host != m.setting("backend", Backend.defaultHost)) {
+                                TextButton(onClick = { m.retry(turn) }) { Text("Use current backend") }
+                            } else if (m.online.startsWith("Offline") || turn.answer.isNotBlank()) {
+                                TextButton(onClick = { m.screen = "Settings" }) { Text("Connection settings") }
+                            }
+                        }
+                        else -> Text("Waiting for Jarrven…", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }

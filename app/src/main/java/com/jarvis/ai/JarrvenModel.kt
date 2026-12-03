@@ -52,16 +52,25 @@ class JarrvenModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             var initialized = false
             db.changes.collect {
-                val (chat, memory) = withContext(Dispatchers.IO) { db.turns() to db.memory() }
+                val (chat, memory) = withContext(Dispatchers.IO) {
+                    if (!initialized) {
+                        db.turns().filter { it.status == "review" || it.status == "queued" }.forEach { turn ->
+                            greetingReply(turn.message, turn.language)?.let { reply ->
+                                db.change(turn.id, turn.status, "local", reply)
+                            }
+                        }
+                    }
+                    db.turns() to db.memory()
+                }
                 turns = chat
                 notes = memory
                 if (!initialized) {
-                    newReplyIds.addAll(chat.filter { row -> row.status == "answered" }.map { row -> row.id })
+                    newReplyIds.addAll(chat.filter { row -> row.status == "answered" || row.status == "local" }.map { row -> row.id })
                     if (chat.any { row -> row.status == "queued" || row.status == "sending" }) Backend.enqueue(app)
                     initialized = true
                 } else {
-                    chat.filter { row -> row.status == "answered" && newReplyIds.add(row.id) }.forEach { row ->
-                        online = "Connected"
+                    chat.filter { row -> (row.status == "answered" || row.status == "local") && newReplyIds.add(row.id) }.forEach { row ->
+                        if (row.status == "answered") online = "Connected"
                         spokenReplies.emit(row.answer)
                     }
                 }
@@ -112,21 +121,27 @@ class JarrvenModel(private val app: Application) : AndroidViewModel(app) {
             notice = "Messages can contain up to 4,000 characters."
             return
         }
-        val url = Backend.validatedHost(setting("backend", Backend.defaultHost)) ?: run {
+        val language = if (message.any { it in '\u0C00'..'\u0C7F' }) "te" else setting("language", "te")
+        val local = greetingReply(message, language) != null
+        val url = Backend.validatedHost(setting("backend", Backend.defaultHost))
+        if (url == null && !local) {
             notice = "Set a valid backend URL in Settings."
             return
         }
-        val language = if (message.any { it in '\u0C00'..'\u0C7F' }) "te" else setting("language", "te")
         draft = ""
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { db.add(message, language, url) }
-            Backend.enqueue(app)
+            withContext(Dispatchers.IO) { db.add(message, language, url.orEmpty()) }
+            if (!local) Backend.enqueue(app)
         }
     }
 
     internal fun retry(turn: Turn) {
+        val host = Backend.validatedHost(setting("backend", Backend.defaultHost)) ?: run {
+            notice = "Set a valid backend URL in Settings."
+            return
+        }
         viewModelScope.launch {
-            val queued = withContext(Dispatchers.IO) { db.change(turn.id, "review", "queued") }
+            val queued = withContext(Dispatchers.IO) { db.change(turn.id, turn.status, "queued", host = host) }
             if (queued) Backend.enqueue(app)
         }
     }
